@@ -1,12 +1,12 @@
-# Poppy's Little Planet
+# Eva Jane's Little Planet
 
-A storybook game: run, jump and swim around a tiny round planet, collect 100 coins and make friends with 12 horses.
+A storybook game: run, jump and swim around a tiny round planet, collect 50 coins and make friends with 8 horses.
 
 ## Controls
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
-| Run | WASD / arrow keys | drag on the left of the screen |
+| Run | WASD / arrow keys | drag anywhere on the screen |
 | Tiptoe | hold Shift | drag gently |
 | Jump | Space | Jump button |
 | Ride / hop off | E or Enter | Ride button |
@@ -25,7 +25,7 @@ python3 -m http.server 8000
 
 1. Repository **Settings → Pages**.
 2. Under **Build and deployment**, choose **Deploy from a branch**.
-3. Pick the branch holding these files and the `/ (root)` folder, then **Save**.
+3. Pick the `claude/focused-mccarthy-0icpv4` branch and the `/ (root)` folder, then **Save**.
 
 Pages on a private repository needs a paid GitHub plan; on a free plan the repository has to be public.
 

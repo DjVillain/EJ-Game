@@ -3,16 +3,17 @@
   const { dot, normalize } = World;
   const $ = (id) => document.getElementById(id);
   const glCanvas = $('planet'), canvas = $('sprites'), g = canvas.getContext('2d');
-  const SAVE_KEY = 'poppy-planet-v1';
+  const SAVE_KEY = 'eva-jane-planet-v2';
   const GRAVITY = 700;
-  const HERO = 1.2; // she and her mount are drawn a little larger than the scenery
+  const HERO = 1.25; // she and her mount are drawn a little larger than the scenery
 
   let W = 0, H = 0, R = 500, U = 1, DPR = 1; // view size, planet radius (px), sprite unit
+  let sharp = 1; // planet resolution, lowered automatically on slow devices
   let world, frame; // frame: p = where she is, up = screen-up tangent, right = screen-right tangent
   let playing = false, time = 0, winShown = false;
   const girl = { dir: 'down', facing: 1, step: 0, moving: false, z: 0, vz: 0, mount: null, swimming: false };
   const sparkles = [];
-  const clouds = Array.from({ length: 16 }, () => ({ p: World.randomPoint(), size: 0.7 + Math.random() * 0.8, speed: 0.008 + Math.random() * 0.012 }));
+  const clouds = Array.from({ length: 7 }, () => ({ p: World.randomPoint(), size: 0.7 + Math.random() * 0.8, speed: 0.008 + Math.random() * 0.012 }));
 
   // ---------- vector helpers ----------
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -21,6 +22,42 @@
     p = normalize(p);
     up = normalize(add(up, p, -dot(up, p)));
     return { p, up, right: cross(up, p) };
+  }
+
+  // Tileable crayon texture: R and G are strokes in two directions, B is soft wobble, A is paper grain.
+  function waxData(n) {
+    const data = new Uint8Array(n * n * 4);
+    const tile = (x, y, px, py) => { // value noise that repeats every px by py cells
+      const xi = Math.floor(x), yi = Math.floor(y);
+      let fx = x - xi, fy = y - yi;
+      fx *= fx * (3 - 2 * fx); fy *= fy * (3 - 2 * fy);
+      const at = (i, j) => Art.noise(((i % px) + px) % px, ((j % py) + py) % py);
+      const a = at(xi, yi), b = at(xi + 1, yi), c = at(xi, yi + 1), d = at(xi + 1, yi + 1);
+      return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+    };
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const i = (y * n + x) * 4;
+        const a = (x + y) / n, b = (x - y) / n;
+        data[i] = 255 * (tile(a * 12, b * 72, 12, 72) * 0.75 + tile(x / 4, y / 4, 64, 64) * 0.25);
+        data[i + 1] = 255 * (tile(b * 12, a * 72, 12, 72) * 0.75 + tile(x / 4, y / 4, 64, 64) * 0.25);
+        data[i + 2] = 255 * tile(x / 32, y / 32, 8, 8);
+        data[i + 3] = 255 * tile(x / 2, y / 2, 128, 128);
+      }
+    }
+    return data;
+  }
+  // The same wax grain for the page and its buttons.
+  function paperTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const x = c.getContext('2d'), img = x.createImageData(128, 128), w = waxData(128);
+    for (let i = 0; i < w.length; i += 4) {
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.max(0, w[i] - 120) * 0.9;
+    }
+    x.putImageData(img, 0, 0);
+    document.documentElement.style.setProperty('--wax', `url(${c.toDataURL()})`);
   }
 
   // ---------- planet (WebGL) ----------
@@ -34,9 +71,12 @@
       #else
       precision mediump float;
       #endif
-      uniform sampler2D map; uniform vec2 center; uniform float radius, t;
+      uniform sampler2D map, wax; uniform vec2 center; uniform float radius, t;
       uniform vec3 P, Up, Rt;
-      float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+      vec4 crayon(vec3 d, float s){ // wax strokes wrapped onto the globe
+        vec3 w = d*d; w *= w; w /= (w.x+w.y+w.z);
+        return texture2D(wax, d.yz*s)*w.x + texture2D(wax, d.zx*s)*w.y + texture2D(wax, d.xy*s)*w.z;
+      }
       void main(){
         vec2 q = (gl_FragCoord.xy - center) / radius;
         float r = length(q), px = 1.0 / radius;
@@ -44,6 +84,10 @@
         vec3 ink = vec3(.29,.18,.15);
         float z = sqrt(max(0.0, 1.0 - r*r));
         vec3 d = normalize(Rt*q.x + Up*q.y + P*z);
+        vec2 jg = vec2(crayon(d, 2.3).b, crayon(d.yzx, 2.3).b) - .5;
+        vec3 jig = vec3(jg, jg.x - jg.y);
+        vec3 flat_d = d;
+        d = normalize(d + jig*.022); // hand-drawn, wobbly edges
         vec2 uv = vec2(atan(d.z, d.x)/6.2831853 + .5, asin(clamp(d.y,-1.,1.))/3.14159265 + .5);
         vec3 s = texture2D(map, uv).rgb;
         float h = s.r - .5 + sin(d.x*61.)*sin(d.y*57.)*sin(d.z*67.)*.008;
@@ -65,9 +109,12 @@
         float blot = sin(d.x*19.+d.y*7.)*sin(d.y*23.+d.z*5.)*sin(d.z*17.);
         land *= 1.0 + .06*smoothstep(.1,.12,blot);
         col = mix(col, land, smoothstep(-fw, fw, h));
-        col = mix(col, ink, 1.0 - smoothstep(fw*1.6, fw*3.0, abs(h)));
+        col = mix(col, ink, (1.0 - smoothstep(fw*1.6, fw*3.4, abs(h))) * .85);
         // crayon grain, soft shading, inked rim and halo
-        col += (hash(floor(gl_FragCoord.xy/2.0)) - .5) * .05;
+        vec4 wx = crayon(flat_d, 1.9);
+        float press = mix(wx.r, wx.g, smoothstep(-.15,.15, jg.x));  // strokes change direction in patches
+        col *= 1.0 - smoothstep(.5,.2,press)*.11;
+        col = mix(col, vec3(1.,.975,.91), smoothstep(.56,.82,press)*.55 + smoothstep(.66,.9,wx.a)*.3);
         col *= mix(.72, 1.04, smoothstep(0., .75, z));
         col = mix(col, ink, smoothstep(1. - px*7., 1. - px*5., r));
         float a = 1.0 - smoothstep(1. - px, 1. + px, r);
@@ -94,13 +141,19 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, waxData(256));
+    for (const [k, v] of [['MIN_FILTER', 'LINEAR'], ['MAG_FILTER', 'LINEAR'], ['WRAP_S', 'REPEAT'], ['WRAP_T', 'REPEAT']]) gl.texParameteri(gl.TEXTURE_2D, gl['TEXTURE_' + k], gl[v]);
+    gl.uniform1i(gl.getUniformLocation(prog, 'map'), 0);
+    gl.uniform1i(gl.getUniformLocation(prog, 'wax'), 1);
     const u = {};
     for (const n of ['center', 'radius', 't', 'P', 'Up', 'Rt']) u[n] = gl.getUniformLocation(prog, n);
     return () => {
       gl.viewport(0, 0, glCanvas.width, glCanvas.height);
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform2f(u.center, glCanvas.width / 2, glCanvas.height / 2);
-      gl.uniform1f(u.radius, R * DPR);
+      gl.uniform1f(u.radius, R * glCanvas.width / W);
       gl.uniform1f(u.t, time % 600);
       gl.uniform3fv(u.P, frame.p); gl.uniform3fv(u.Up, frame.up); gl.uniform3fv(u.Rt, frame.right);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -150,6 +203,7 @@
     $('coinTotal').textContent = world.coins.length;
     $('horses').textContent = world.horses.filter((h) => h.met).length;
     $('horseTotal').textContent = world.horses.length;
+    $('winCoins').textContent = world.coins.length;
   }
 
   // ---------- input ----------
@@ -167,29 +221,37 @@
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
   canvas.addEventListener('pointerdown', (e) => {
-    if (!playing || stick.id !== null || e.clientX > W * 0.65) return;
+    if (!playing || stick.id !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
     stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY;
     canvas.setPointerCapture(e.pointerId);
+    const el = $('stick');
+    el.style.left = `${e.clientX - 64}px`; el.style.top = `${e.clientY - 64}px`; el.style.bottom = 'auto';
   });
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerId !== stick.id) return;
-    let x = (e.clientX - stick.ox) / 50, y = (e.clientY - stick.oy) / 50;
+    let x = (e.clientX - stick.ox) / 46, y = (e.clientY - stick.oy) / 46;
     const l = Math.hypot(x, y);
     if (l > 1) { x /= l; y /= l; }
     stick.x = x; stick.y = y;
     $('knob').style.transform = `translate(${x * 34}px,${y * 34}px)`;
   });
-  const endStick = (e) => {
-    if (e.pointerId !== stick.id) return;
-    stick.id = null; stick.x = stick.y = 0; $('knob').style.transform = '';
+  const resetStick = () => {
+    stick.id = null; stick.x = stick.y = 0;
+    $('knob').style.transform = '';
+    $('stick').removeAttribute('style');
   };
+  const endStick = (e) => { if (e.pointerId === stick.id) resetStick(); };
   canvas.addEventListener('pointerup', endStick);
   canvas.addEventListener('pointercancel', endStick);
+  canvas.addEventListener('lostpointercapture', endStick);
+  addEventListener('blur', resetStick);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetStick(); } });
+  addEventListener('contextmenu', (e) => e.preventDefault()); // no long-press menu on phones
   $('btnJump').addEventListener('pointerdown', (e) => { e.preventDefault(); jump(); });
   $('btnRide').addEventListener('pointerdown', (e) => { e.preventDefault(); ride(); });
 
   function jump() {
-    if (girl.z > 0 || girl.swimming) return;
+    if (!playing || girl.z > 0) return;
     girl.vz = girl.mount ? 310 : 260;
     girl.z = 0.01;
     Sound.jump();
@@ -203,6 +265,7 @@
     return best;
   }
   function ride() {
+    if (!playing) return;
     if (girl.mount) {
       if (girl.z > 0) return;
       const h = girl.mount;
@@ -213,7 +276,7 @@
       return;
     }
     const h = nearestHorse(0.085);
-    if (!h || girl.swimming) return;
+    if (!h) return;
     girl.mount = h; girl.facing = h.facing;
     Sound.neigh();
     if (!h.met) {
@@ -230,21 +293,7 @@
     const np = add(add([0, 0, 0], frame.p, Math.cos(angle)), dir, Math.sin(angle));
     frame = orient(np, frame.up);
   }
-  function pushOut() {
-    const eff = girl.z;
-    for (const o of world.props) {
-      if (!o.radius || eff > o.clear) continue;
-      const r = o.radius * o.size * (girl.mount ? 1.15 : 1);
-      const d = dot(frame.p, o.p);
-      if (d <= Math.cos(r)) continue;
-      let away = add(frame.p, o.p, -d);
-      if (Math.hypot(...away) < 1e-5) away = frame.right;
-      away = normalize(away);
-      frame = orient(add(add([0, 0, 0], o.p, Math.cos(r)), away, Math.sin(r)), frame.up);
-    }
-  }
-
-  let hoofClock = 0, saveClock = 0, horseBlocked = 0;
+  let hoofClock = 0, saveClock = 0;
   function update(dt) {
     let dx = 0, dy = 0;
     const down = (...c) => c.some((k) => keys.has(k));
@@ -257,20 +306,13 @@
     girl.moving = mag > 0.12;
 
     girl.swimming = !girl.mount && girl.z === 0 && !World.isLand(frame.p);
-    let speed = girl.mount ? 0.56 : girl.swimming ? 0.16 : 0.32;
+    let speed = girl.mount ? 0.6 : girl.swimming ? 0.27 : 0.34;
     if (down('ShiftLeft', 'ShiftRight')) speed *= 0.45;
 
     if (girl.moving) {
       if (Math.abs(dx) > 0.3) { girl.facing = dx > 0 ? 1 : -1; girl.dir = 'side'; }
       if (Math.abs(dy) > Math.abs(dx)) girl.dir = dy > 0 ? 'up' : 'down';
-      const before = frame;
       walk(dx, dy, speed * mag * dt);
-      pushOut();
-      // Horses won't wade into the sea (but can leap across narrow water).
-      if (girl.mount && girl.z === 0 && !World.isLand(frame.p) && World.isLand(before.p)) {
-        frame = before;
-        if (time > horseBlocked) { toast(`${girl.mount.name} doesn't like swimming. Jump, or hop off with E!`); horseBlocked = time + 6; }
-      }
       girl.step += dt * (girl.mount ? 15 : 13) * mag;
       if (girl.mount && girl.z === 0 && (hoofClock -= dt) < 0) { Sound.hoof(); hoofClock = 0.19; }
     }
@@ -280,14 +322,7 @@
       girl.z += girl.vz * dt;
       if (girl.z <= 0) {
         girl.z = 0; girl.vz = 0;
-        if (!World.isLand(frame.p)) {
-          Sound.splash();
-          if (girl.mount) { // landed in the sea: the horse trots back to shore
-            const h = girl.mount;
-            h.p = nearestLand(frame.p); girl.mount = null; h.wait = 3;
-            toast(`Splash! ${h.name} hopped back to shore.`);
-          }
-        }
+        if (!World.isLand(frame.p)) Sound.splash();
       }
     }
     if (girl.mount) { girl.mount.p = frame.p.slice(); girl.mount.facing = girl.facing; }
@@ -304,7 +339,7 @@
       }
       if (!h.moving || dot(h.p, frame.p) > Math.cos(0.11)) { h.moving = false; continue; } // wait politely for her
       const next = normalize(add(h.p, h.dir, 0.045 * dt));
-      const blocked = !World.isLand(next) || world.props.some((o) => o.radius && dot(next, o.p) > Math.cos(o.radius + 0.01));
+      const blocked = !World.isLand(next);
       if (blocked) { h.moving = false; continue; }
       h.p = next;
       const sx = dot(h.dir, frame.right);
@@ -335,17 +370,6 @@
     $('btnRide').textContent = girl.mount ? 'Hop off' : 'Ride';
   }
 
-  function nearestLand(p) {
-    for (let r = 0.02; r < 0.6; r += 0.02) {
-      const f = orient(p, frame.up);
-      for (let a = 0; a < 6.28; a += 0.4) {
-        const q = normalize(add(add(p, f.right, Math.cos(a) * r), f.up, Math.sin(a) * r));
-        if (World.isLand(q)) return q;
-      }
-    }
-    return world.start.slice();
-  }
-
   // ---------- drawing ----------
   function project(p, lift = 1) {
     const z = dot(p, frame.p);
@@ -353,6 +377,9 @@
   }
   const onScreen = (s, m) => s.x > -m && s.x < W + m && s.y > -m && s.y < H + m * 1.5;
   const shrink = (z) => 0.4 + 0.6 * z; // things get smaller toward the horizon
+
+  const bakeScale = () => Math.round(U * DPR * 10) / 10;
+  const heroScale = () => Math.round(U * HERO * DPR * 10) / 10;
 
   function shadow(x, y, rx) { Art.ell(g, x, y, rx, rx * 0.36, 'rgba(50,30,60,.22)', 0); }
 
@@ -366,15 +393,17 @@
       const s = project(o.p);
       if (s.z < 0.18 || !onScreen(s, 130 * U)) continue;
       const k = U * o.size * shrink(s.z);
-      const water = o.type === 'duck' || o.type === 'boat' || o.type === 'whale';
+      const water = o.type === 'duck';
       const flat = o.type === 'flower' || o.type === 'tuft' || o.type === 'shell';
       push(s, () => {
         const y = s.y + (water ? Math.sin(time * 2 + o.variant * 2 + o.size * 9) * 2.5 * k : 0);
         if (!flat && !water) shadow(s.x, s.y, (o.type === 'mountain' ? 70 : o.type === 'house' ? 48 : 24) * k);
-        const img = Art.prop(o.type, o.variant, Math.round(U * DPR * 20) / 20);
-        const f = k / img.scale;
-        g.drawImage(img, s.x - img.ax * k, y - img.ay * k, img.width * f, img.height * f);
-        if (o.type === 'windmill') { g.save(); g.translate(s.x, y); g.scale(k, k); Art.sails(g, time); g.restore(); }
+        // Tall things turn see-through when they would hide her.
+        const hides = !flat && s.y > H / 2 && s.y - H / 2 < 110 * k && Math.abs(s.x - W / 2) < 60 * k;
+        g.globalAlpha = hides ? 0.45 : 1;
+        Art.blit(g, Art.prop(o.type, o.variant, bakeScale()), s.x, y, k);
+        if (o.type === 'windmill') { g.save(); g.translate(s.x, y); g.scale(k, k); Art.sails(g, time, bakeScale()); g.restore(); }
+        g.globalAlpha = 1;
       });
     }
 
@@ -386,7 +415,7 @@
       push(s, () => {
         const up = (c.high ? 48 : 4) + Math.sin(time * 3 + c.p[0] * 30) * 3;
         shadow(s.x, s.y, (c.high ? 8 : 11) * k);
-        g.save(); g.translate(s.x, s.y - up * k); g.scale(k, k); Art.coin(g, time * 3 + c.p[1] * 20); g.restore();
+        g.save(); g.translate(s.x, s.y - up * k); g.scale(k, k); Art.drawCoin(g, time * 3 + c.p[1] * 20, bakeScale()); g.restore();
       });
     }
 
@@ -399,7 +428,7 @@
       push(s, () => {
         shadow(s.x, s.y, 38 * k);
         g.save(); g.translate(s.x, s.y); g.scale(k, k);
-        Art.horse(g, { coat: h.coat, facing: h.facing, step: time * 6, moving: h.moving });
+        Art.drawHorse(g, { coat: h.coat, facing: h.facing, step: time * 6, moving: h.moving }, bakeScale());
         g.restore();
         label(s.x, s.y - 118 * k, h === near && !girl.mount ? (touchCapable ? `Ride ${h.name}?` : `E: ride ${h.name}`) : h.met ? h.name : '♥');
       });
@@ -409,26 +438,22 @@
     push(me, () => {
       const lift = girl.z * U;
       const pose = { dir: girl.dir, facing: girl.facing, step: girl.step, moving: girl.moving, air: girl.z > 0, swimming: girl.swimming };
-      if (girl.swimming) {
+      const wading = girl.z === 0 && !World.isLand(frame.p);
+      if (wading) {
         g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.8)';
         const r = (time * 1.2) % 1;
-        g.beginPath(); g.ellipse(me.x, me.y - 6 * U, (28 + r * 24) * U, (10 + r * 9) * U, 0, 0, Math.PI * 2); g.stroke();
+        const size = (girl.mount ? 1.8 : 1) * U;
+        g.beginPath(); g.ellipse(me.x, me.y - 6 * U, (28 + r * 24) * size, (10 + r * 9) * size, 0, 0, Math.PI * 2); g.stroke();
       } else shadow(me.x, me.y, (girl.mount ? 40 : 20) * U * Math.max(0.5, 1 - girl.z / 150));
       g.save(); g.translate(me.x, me.y - lift + (girl.swimming ? (8 + Math.sin(time * 4) * 2) * U : 0)); g.scale(U * HERO, U * HERO);
       if (girl.mount) {
-        Art.horse(g, { coat: girl.mount.coat, facing: girl.facing, step: girl.step, moving: girl.moving, air: girl.z > 0 },
-          { dir: 'side', facing: 1, step: girl.step, moving: girl.moving, riding: true, air: girl.z > 0 });
-      } else Art.girl(g, pose);
+        Art.drawHorse(g, { coat: girl.mount.coat, facing: girl.facing, step: girl.step, moving: girl.moving, air: girl.z > 0 }, heroScale(), true);
+      } else Art.drawGirl(g, pose, heroScale());
       g.restore();
     });
 
     items.sort((a, b) => a.y - b.y);
     for (const it of items) it.fn();
-
-    // Fade anything standing in front of her, so she is never lost behind a tree.
-    g.save(); g.globalAlpha = 0.35; g.translate(me.x, me.y - girl.z * U); g.scale(U * HERO, U * HERO);
-    if (!girl.mount && !girl.swimming) Art.girl(g, { dir: girl.dir, facing: girl.facing, step: girl.step, moving: girl.moving, air: girl.z > 0 });
-    g.restore();
 
     for (const s of sparkles) {
       g.globalAlpha = Math.max(0, s.life / 0.6);
@@ -443,7 +468,7 @@
       const d = Math.hypot(s.x - me.x, s.y - me.y) / R;
       g.globalAlpha = 0.16 + Math.min(0.66, Math.max(0, d - 0.15));
       const k = U * c.size * shrink(s.z);
-      g.drawImage(Art.cloudImage(), s.x - 70 * k, s.y - 50 * k, 140 * k, 80 * k);
+      Art.blit(g, Art.cloudImage(bakeScale()), s.x, s.y, k);
     }
     g.globalAlpha = 1;
     if (playing) pointer(me);
@@ -485,11 +510,25 @@
   let renderPlanet, last = 0;
   function resize() {
     W = innerWidth; H = innerHeight; DPR = Math.min(2, devicePixelRatio || 1);
-    for (const c of [glCanvas, canvas]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
-    R = Math.max(Math.min(W, H) * 0.78, Math.max(W, H) * 0.42);
-    U = Math.max(0.55, Math.min(1.35, R / 620));
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    sizePlanet();
+    R = Math.max(Math.min(W, H) * 0.85, Math.max(W, H) * 0.5);
+    U = Math.max(0.72, Math.min(1.35, R / 620));
+  }
+  function sizePlanet() {
+    const k = Math.min(DPR, 1.5) * sharp;
+    glCanvas.width = Math.round(W * k); glCanvas.height = Math.round(H * k);
+  }
+  let frames = 0, spent = 0;
+  function tune(seconds) { // every 40 frames, trade sharpness for smoothness if needed
+    if (document.hidden || seconds > 0.5) return;
+    spent += seconds;
+    if (++frames < 40) return;
+    if (spent / frames > 1 / 40 && sharp > 0.5) { sharp = Math.max(0.5, sharp * 0.8); sizePlanet(); }
+    frames = 0; spent = 0;
   }
   function loop(now) {
+    tune((now - last) / 1000);
     const dt = Math.min(0.05, (now - last) / 1000 || 0);
     last = now; time += dt;
     for (const c of clouds) { // drift around the planet's axis
@@ -509,6 +548,8 @@
   }
 
   function init() {
+    paperTexture();
+    if (touchCapable) document.body.classList.add('touch');
     world = World.build();
     frame = orient(world.start, [0, 1, 0]);
     const returning = load();

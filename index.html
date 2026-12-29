@@ -2,10 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Poppy's Little Planet</title>
+<title>Eva Jane's Little Planet</title>
 <meta name="claude:search" content="A storybook-style browser game where a little girl runs, jumps and swims around a tiny round planet, collects coins and rides horses she finds. Top-down view, keyboard or touch controls. A cosy collecting adventure.">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chewy&family=Patrick+Hand&display=swap">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b3a73">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gochi+Hand&family=Patrick+Hand&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -27,15 +30,15 @@
 
 <div class="overlay" id="title">
   <div class="book">
-    <h1>Poppy's<br>Little Planet</h1>
-    <p>Once upon a time, a girl named Poppy lived on a very small, very round world, where shiny coins grew in the meadows and friendly horses roamed about.</p>
-    <ul>
+    <h1>Eva Jane's <br>Little Planet</h1>
+    <p>Once upon a time, a girl named Eva Jane lived on a very small, very round world, where shiny coins grew in the meadows and friendly horses roamed about.</p>
+    <ul class="key-help">
       <li><kbd>WASD</kbd> or <kbd>arrows</kbd> to run</li>
       <li><kbd>Shift</kbd> to tiptoe</li>
       <li><kbd>Space</kbd> to jump</li>
       <li><kbd>E</kbd> to ride or hop off a horse</li>
     </ul>
-    <p class="touch-help">On a phone: drag the left side to run, tap the buttons to jump and ride.</p>
+    <p class="touch-help">Drag anywhere to run. Tap <b>Jump</b> to leap, and <b>Ride</b> when you are next to a horse.</p>
     <button class="story" id="play" disabled>Painting the world…</button>
     <button class="link" id="reset" hidden>Start a fresh story</button>
   </div>
@@ -44,7 +47,7 @@
 <div class="overlay" id="win" hidden>
   <div class="book">
     <h1>The End!</h1>
-    <p>Poppy found every single coin on her little planet. What a marvellous day it had been.</p>
+    <p>Eva Jane found all <span id="winCoins"></span> coins on her little planet. What a marvellous day it had been.</p>
     <button class="story" id="keep">Keep exploring</button>
     <button class="link" id="again">Read it again</button>
   </div>

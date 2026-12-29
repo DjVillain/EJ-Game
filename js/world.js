@@ -3,6 +3,7 @@
 (function () {
   'use strict';
   const SEA = 0.5;
+  const LEVEL = 0.350; // lower = less water
 
   let seed = 20240;
   const rand = () => {
@@ -37,9 +38,9 @@
   }
   const clamp01 = (x) => x < 0 ? 0 : x > 1 ? 1 : x;
 
-  const height = (v) => clamp01(SEA + (fbm(v, 1.7, 5, 11.3) - 0.485) * 2.2);
+  const height = (v) => clamp01(SEA + (fbm(v, 1.7, 5, 11.3) - LEVEL) * 2.2);
   const moisture = (v) => clamp01(0.5 + (fbm(v, 2.6, 3, 47.1) - 0.5) * 2.4);
-  const cold = (v) => clamp01((Math.abs(v[1]) - 0.68) * 4 + 0.5 + (fbm(v, 5, 3, 91.7) - 0.5) * 0.8);
+  const cold = (v) => clamp01((Math.abs(v[1]) - 0.83) * 5 + 0.5 + (fbm(v, 5, 3, 91.7) - 0.5) * 0.8);
   const isLand = (v) => height(v) > SEA;
 
   function biome(v) {
@@ -78,70 +79,66 @@
   const normalize = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
   const near = (v, list, ang) => { const c = Math.cos(ang); return list.some((o) => dot(v, o.p) > c); };
 
-  // Obstacle radius (radians) and how high she must be to clear it (Infinity = never).
-  const SOLID = {
-    tree: [0.022, Infinity], pine: [0.022, Infinity], palm: [0.016, Infinity], snowpine: [0.022, Infinity],
-    house: [0.062, Infinity], windmill: [0.055, Infinity], mountain: [0.075, Infinity],
-    rock: [0.028, 16], bush: [0.028, 20], log: [0.034, 16], cactus: [0.02, Infinity],
-  };
-
   function build() {
     let start = [0.6, 0.25, 0.76];
     start = normalize(start);
-    for (let i = 0; i < 4000 && biome(start) !== 'meadow'; i++) start = randomPoint();
+    // Open the story in a wide, dry meadow.
+    const dry = (p) => biome(p) === 'meadow' && [0.1, 0.22].every((r) => [[r, 0, 0], [-r, 0, 0], [0, r, 0], [0, -r, 0], [0, 0, r], [0, 0, -r]]
+      .every((d) => isLand(normalize([p[0] + d[0], p[1] + d[1], p[2] + d[2]]))));
+    for (let i = 0; i < 4000 && !dry(start); i++) start = randomPoint();
 
     const props = [];
     const place = (type, p, extra) => props.push(Object.assign(
-      { type, p, size: 0.85 + rand() * 0.3, variant: Math.floor(rand() * 4) }, SOLID[type] && { radius: SOLID[type][0], clear: SOLID[type][1] }, extra));
+      { type, p, size: 0.85 + rand() * 0.3, variant: Math.floor(rand() * 4) }, extra));
 
     const scatter = (count, gap, pick) => {
-      for (let n = 0, tries = 0; n < count && tries < count * 30; tries++) {
+      for (let n = 0, tries = 0; n < count && tries < count * 60; tries++) {
         const p = randomPoint();
-        if (near(p, [{ p: start }], 0.16)) continue;
+        if (near(p, [{ p: start }], 0.2)) continue;
         const type = pick(biome(p), p);
-        if (!type || props.some((o) => dot(p, o.p) > Math.cos(gap + (o.radius || 0) * 0.6))) continue;
+        if (!type || near(p, props, gap)) continue;
         place(type, p); n++;
       }
     };
-    scatter(12, 0.22, (b) => b === 'meadow' && 'house');
-    scatter(6, 0.22, (b) => b === 'meadow' && 'windmill');
-    scatter(24, 0.2, (b, p) => (b === 'snow' || height(p) > 0.68) && 'mountain');
-    scatter(250, 0.1, (b) => ({
-      forest: rand() < 0.6 ? 'tree' : 'pine', meadow: rand() < 0.3 ? 'tree' : null,
-      snow: 'snowpine', beach: rand() < 0.3 ? 'palm' : null, desert: rand() < 0.3 ? 'cactus' : null,
+    scatter(5, 0.4, (b) => b === 'meadow' && 'house');
+    scatter(3, 0.4, (b) => b === 'meadow' && 'windmill');
+    scatter(9, 0.35, (b, p) => (b === 'snow' || height(p) > 0.93) && 'mountain');
+    scatter(90, 0.17, (b) => ({
+      forest: rand() < 0.6 ? 'tree' : 'pine', meadow: rand() < 0.4 ? 'tree' : null,
+      snow: 'snowpine', beach: rand() < 0.4 ? 'palm' : null, desert: rand() < 0.4 ? 'cactus' : null,
     })[b]);
-    scatter(100, 0.08, (b) => b === 'water' ? null : b === 'meadow' || b === 'forest' ? ['rock', 'bush', 'log'][Math.floor(rand() * 3)] : 'rock');
-    scatter(520, 0.035, (b) => b === 'meadow' ? (rand() < 0.75 ? 'flower' : 'tuft') : b === 'forest' ? (rand() < 0.4 ? 'mushroom' : 'tuft') : b === 'beach' ? (rand() < 0.3 ? 'shell' : null) : null);
-    scatter(55, 0.13, (b) => b === 'water' && ['duck', 'boat', 'whale', 'duck'][Math.floor(rand() * 4)]);
+    scatter(24, 0.16, (b) => b === 'water' ? null : b === 'meadow' || b === 'forest' ? ['rock', 'bush', 'log'][Math.floor(rand() * 3)] : 'rock');
+    scatter(130, 0.09, (b) => b === 'meadow' ? (rand() < 0.7 ? 'flower' : 'tuft') : b === 'forest' ? (rand() < 0.4 ? 'mushroom' : 'tuft') : b === 'beach' ? (rand() < 0.3 ? 'shell' : null) : null);
+    scatter(6, 0.3, (b) => b === 'water' && 'duck');
 
     // Coins: little trails, some floating high enough that she has to jump.
     const coins = [];
-    const free = (p) => biome(p) !== 'water' && !props.some((o) => o.radius && dot(p, o.p) > Math.cos(o.radius + 0.022));
+    const free = (p) => biome(p) !== 'water' && !near(p, props, 0.05);
     const addCoin = (p, high) => coins.push({ p, high, got: false });
     for (let i = 0; i < 5; i++) { // a welcoming trail by the start
-      const t = normalize([-start[2], 0, start[0]]);
+      const t = normalize([start[2], 0, -start[0]]); // to her right
       const p = normalize(start.map((c, k) => c + t[k] * (0.09 + i * 0.055)));
       if (free(p)) addCoin(p, i === 4);
     }
-    for (let tries = 0; coins.length < 100 && tries < 3000; tries++) {
+    for (let tries = 0; coins.length < 50 && tries < 3000; tries++) {
       const a = randomPoint();
       if (!free(a)) continue;
       const b = randomPoint();
       const k = dot(a, b);
       const t = normalize(b.map((c, i) => c - a[i] * k));
       const high = rand() < 0.25;
-      for (let j = 0; j < 4 && coins.length < 100; j++) {
+      for (let j = 0; j < 4 && coins.length < 50; j++) {
         const p = normalize(a.map((c, i) => c + t[i] * j * 0.05));
-        if (free(p) && !near(p, coins, 0.03)) addCoin(p, high);
+        if (free(p) && !near(p, coins, 0.04)) addCoin(p, high);
       }
     }
 
-    const names = ['Biscuit', 'Clover', 'Marmalade', 'Pudding', 'Thistle', 'Waffle', 'Moonbeam', 'Pickle', 'Daisy', 'Toffee', 'Bramble', 'Sprout'];
+    const names = ['Biscuit', 'Clover', 'Marmalade', 'Pudding', 'Thistle', 'Waffle', 'Moonbeam', 'Pickle'];
     const horses = [];
     for (let tries = 0; horses.length < names.length && tries < 3000; tries++) {
       // The first horse waits near the start so she is easy to find.
       const p = horses.length ? randomPoint() : normalize([start[0] - 0.16 * -start[2], start[1] + 0.12, start[2] - 0.16 * start[0]]);
-      if (horses.length && (!free(p) || near(p, horses, 0.45))) continue;
+      if (horses.length && (!free(p) || near(p, horses, 0.6))) continue;
       horses.push({ p, name: names[horses.length], coat: horses.length, facing: 1, met: false, dir: [0, 0, 0], wait: rand() * 3 });
     }
     return { start, props, coins, horses };

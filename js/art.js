@@ -6,7 +6,11 @@
 
   function paint(g, fill, w = 3) {
     if (fill) { g.fillStyle = fill; g.fill(); }
-    if (w) { g.lineWidth = w; g.strokeStyle = INK; g.stroke(); }
+    if (w) {
+      g.lineWidth = w; g.strokeStyle = INK; g.stroke();
+      // a second, looser pass so outlines look scribbled by hand
+      g.save(); g.translate(1.1, -0.8); g.globalAlpha *= 0.45; g.lineWidth = w * 0.55; g.stroke(); g.restore();
+    }
   }
   function ell(g, x, y, rx, ry, fill, w, rot = 0) {
     g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, TAU); paint(g, fill, w);
@@ -127,27 +131,101 @@
     }],
   };
 
+  // ---------- crayon treatment ----------
+  const hash = (x, y) => {
+    let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  function noise(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y);
+    let fx = x - xi, fy = y - yi;
+    fx *= fx * (3 - 2 * fx); fy *= fy * (3 - 2 * fy);
+    const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  }
+
+  // Wobbles the lines and breaks the colour into waxy strokes with paper showing through.
+  function crayonize(canvas, scale) {
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+    const { width: w, height: h } = canvas;
+    const src = g.getImageData(0, 0, w, h), out = g.createImageData(w, h);
+    const s = src.data, o = out.data;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const u = x / scale, v = y / scale; // texture size follows the drawing, not the screen
+        const sx = Math.min(w - 1, Math.max(0, Math.round(x + (noise(u / 6, v / 6) - 0.5) * 3 * scale)));
+        const sy = Math.min(h - 1, Math.max(0, Math.round(y + (noise(u / 6 + 31, v / 6 + 17) - 0.5) * 3 * scale)));
+        const i = (y * w + x) * 4, k = (sy * w + sx) * 4;
+        if (!s[k + 3]) continue;
+        const stroke = noise((u + v) / 14, (u - v) / 1.8);
+        const grain = noise(u / 1.3, v / 1.3);
+        const dark = s[k] + s[k + 1] + s[k + 2] < 260;
+        const wax = Math.max(0, stroke - 0.5) * (dark ? 0.45 : 1.15) + Math.max(0, grain - 0.68) * (dark ? 0.4 : 0.9);
+        const press = 1 - Math.max(0, 0.38 - stroke) * 0.35; // heavier strokes are richer
+        for (let c = 0; c < 3; c++) {
+          const base = s[k + c] * press;
+          o[i + c] = base + ([255, 249, 232][c] - base) * Math.min(0.75, wax);
+        }
+        o[i + 3] = s[k + 3] * (grain > 0.8 ? 0.8 : 1);
+      }
+    }
+    g.putImageData(out, 0, 0);
+  }
+
   const cache = new Map();
-  function prop(type, variant, scale) {
-    const key = type + variant;
-    let c = cache.get(key);
-    if (!c || c.scale !== scale) {
-      const [w, h, draw] = PROPS[type];
+  // Draw once into an offscreen canvas, give it the crayon treatment, then reuse it.
+  function bake(key, w, h, ax, ay, scale, draw) {
+    const full = key + '@' + scale;
+    let c = cache.get(full);
+    if (!c) {
+      if (cache.size > 320) cache.clear();
       c = document.createElement('canvas');
-      c.width = Math.ceil((w + 12) * scale); c.height = Math.ceil((h + 12) * scale);
-      c.scale = scale; c.ax = (w + 12) / 2; c.ay = h + 4;
-      const g = c.getContext('2d');
-      g.scale(scale, scale); g.translate(c.ax, c.ay); g.lineJoin = 'round';
-      draw(g, variant);
-      cache.set(key, c);
+      c.width = Math.ceil(w * scale); c.height = Math.ceil(h * scale);
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.scale(scale, scale); g.translate(ax, ay); g.lineJoin = 'round';
+      draw(g);
+      crayonize(c, scale);
+      c.ax = ax; c.ay = ay; c.w = c.width / scale; c.h = c.height / scale;
+      cache.set(full, c);
     }
     return c;
   }
+  const blit = (g, c, x = 0, y = 0, k = 1) => g.drawImage(c, x - c.ax * k, y - c.ay * k, c.w * k, c.h * k);
 
-  function sails(g, t) {
-    g.save(); g.translate(0, -74); g.rotate(t * 0.9);
-    for (let i = 0; i < 4; i++) { g.rotate(TAU / 4); limb(g, 0, 0, 0, -42, '#8d5a3b', 3); rect(g, 2, -44, 13, 30, 3, '#fff6e0', 2.5); }
-    ell(g, 0, 0, 6, 6, '#ffd34d'); g.restore();
+  function prop(type, variant, scale) {
+    const [w, h, draw] = PROPS[type];
+    return bake(type + variant, w + 16, h + 16, (w + 16) / 2, h + 6, scale, (g) => draw(g, variant));
+  }
+
+  // Running is eight drawings on a loop, like a flip book.
+  const frameOf = (step, moving) => moving ? ((Math.round(step / (TAU / 8)) % 8) + 8) % 8 : 0;
+
+  function drawGirl(g, pose, scale) {
+    const f = frameOf(pose.step, pose.moving);
+    const key = ['girl', pose.dir, pose.facing, +pose.moving, f, +!!pose.air, +!!pose.swimming].join();
+    blit(g, bake(key, 110, 112, 55, 98, scale, (c) => girl(c, Object.assign({}, pose, { step: f * TAU / 8 }))));
+  }
+
+  function drawHorse(g, pose, scale, rider) {
+    const f = frameOf(pose.step, pose.moving);
+    const key = ['horse', pose.coat, pose.facing, +pose.moving, f, +!!pose.air, +!!rider].join();
+    const step = f * TAU / 8;
+    blit(g, bake(key, 150, 144, 75, 128, scale, (c) => horse(c, Object.assign({}, pose, { step }),
+      rider && { dir: 'side', facing: 1, step, moving: pose.moving, riding: true, air: pose.air })));
+  }
+
+  function drawCoin(g, t, scale) {
+    const f = ((Math.floor(t / (Math.PI / 8)) % 8) + 8) % 8;
+    blit(g, bake('coin' + f, 36, 40, 18, 34, scale, (c) => coin(c, f * Math.PI / 8)));
+  }
+
+  function sails(g, t, scale) {
+    const img = bake('sails', 100, 100, 50, 50, scale, (c) => {
+      for (let i = 0; i < 4; i++) { c.rotate(TAU / 4); limb(c, 0, 0, 0, -42, '#8d5a3b', 3); rect(c, 2, -44, 13, 30, 3, '#fff6e0', 2.5); }
+      ell(c, 0, 0, 6, 6, '#ffd34d');
+    });
+    g.save(); g.translate(0, -74); g.rotate(t * 0.9); blit(g, img); g.restore();
   }
 
   function coin(g, t) {
@@ -247,18 +325,8 @@
     g.restore();
   }
 
-  // Cached so that a see-through cloud fades as one shape.
-  let cloudCanvas = null;
-  function cloudImage() {
-    if (!cloudCanvas) {
-      cloudCanvas = document.createElement('canvas');
-      cloudCanvas.width = 280; cloudCanvas.height = 160;
-      const g = cloudCanvas.getContext('2d');
-      g.scale(2, 2); g.translate(70, 50);
-      puff(g, [[-30, 0, 17], [-6, -12, 25], [24, -4, 20], [40, 4, 12]], '#fff');
-    }
-    return cloudCanvas;
-  }
+  const cloudImage = (scale) => bake('cloud', 144, 92, 70, 52, scale,
+    (g) => puff(g, [[-30, 0, 17], [-6, -12, 25], [24, -4, 20], [40, 4, 12]], '#fff'));
 
-  window.Art = { prop, sails, coin, girl, horse, cloudImage, ell };
+  window.Art = { prop, sails, blit, drawCoin, drawGirl, drawHorse, cloudImage, noise, ell };
 })();
