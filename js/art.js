@@ -1,0 +1,264 @@
+// Hand-drawn style artwork. Every drawing has its feet at (0,0) and grows upward.
+(function () {
+  'use strict';
+  const INK = '#4a2f27';
+  const TAU = Math.PI * 2;
+
+  function paint(g, fill, w = 3) {
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (w) { g.lineWidth = w; g.strokeStyle = INK; g.stroke(); }
+  }
+  function ell(g, x, y, rx, ry, fill, w, rot = 0) {
+    g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, TAU); paint(g, fill, w);
+  }
+  function poly(g, pts, fill, w) {
+    g.beginPath(); g.moveTo(pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+    g.closePath(); paint(g, fill, w);
+  }
+  function rect(g, x, y, w, h, r, fill, lw) {
+    g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); paint(g, fill, lw);
+  }
+  function limb(g, x1, y1, x2, y2, color, w) {
+    g.lineCap = 'round';
+    for (const [c, lw] of [[INK, w + 5], [color, w]]) {
+      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.strokeStyle = c; g.lineWidth = lw; g.stroke();
+    }
+  }
+  function puff(g, blobs, fill) {
+    for (const b of blobs) ell(g, b[0], b[1], b[2], b[2], null, 6);
+    for (const b of blobs) ell(g, b[0], b[1], b[2], b[2], fill, 0);
+  }
+
+  // Scenery painters: type -> [width, height, draw(g, variant)]
+  const PROPS = {
+    tree: [70, 90, (g, v) => {
+      rect(g, -7, -34, 14, 34, 5, '#a86b45');
+      puff(g, [[-16, -46, 17], [16, -46, 17], [0, -64, 21], [0, -44, 18]], ['#5fbf63', '#7ccf5a', '#4fae6b', '#f59ab4'][v]);
+      for (const [x, y] of [[-14, -50], [11, -66], [13, -42]]) ell(g, x, y, 4, 4, v === 3 ? '#fff' : '#ef5b4f', 2);
+    }],
+    pine: [60, 94, (g, v) => {
+      rect(g, -6, -18, 12, 18, 3, '#8d5a3b');
+      const c = v % 2 ? '#2f9466' : '#3aa36a';
+      for (let i = 0; i < 3; i++) poly(g, [-28 + i * 5, -14 - i * 21, 0, -52 - i * 19, 28 - i * 5, -14 - i * 21], c);
+    }],
+    snowpine: [60, 94, (g) => {
+      rect(g, -6, -18, 12, 18, 3, '#8d5a3b');
+      for (let i = 0; i < 3; i++) {
+        poly(g, [-28 + i * 5, -14 - i * 21, 0, -52 - i * 19, 28 - i * 5, -14 - i * 21], '#5c9c8c');
+        poly(g, [-11 + i * 2, -37 - i * 19.5, 0, -52 - i * 19, 11 - i * 2, -37 - i * 19.5, 0, -41 - i * 20], '#fff', 2);
+      }
+    }],
+    palm: [96, 92, (g) => {
+      limb(g, 2, -3, 10, -30, '#c58b55', 10); limb(g, 10, -30, 4, -58, '#c58b55', 9);
+      for (const a of [-2.9, -2.2, -1.2, -0.3, 0.3]) ell(g, 4 + Math.cos(a) * 21, -60 + Math.sin(a) * 15, 23, 7, '#59bf5c', 3, a);
+      ell(g, 0, -55, 5, 5, '#8d5a3b'); ell(g, 9, -55, 5, 5, '#8d5a3b');
+    }],
+    cactus: [50, 66, (g) => {
+      limb(g, -16, -40, -16, -27, '#55ad6c', 9); limb(g, -16, -27, 0, -24, '#55ad6c', 9);
+      limb(g, 16, -48, 16, -36, '#55ad6c', 9); limb(g, 16, -36, 0, -33, '#55ad6c', 9);
+      limb(g, 0, -6, 0, -52, '#55ad6c', 15);
+      ell(g, 0, -59, 6, 5, '#f7819f', 2);
+    }],
+    house: [120, 112, (g, v) => {
+      const wall = ['#fff0cc', '#ffd9c2', '#d9ecff', '#e9ffd6'][v], roof = ['#e8584f', '#7b6fd0', '#f08a3c', '#d9628f'][v];
+      rect(g, 22, -90, 14, 30, 2, '#b9775a');
+      rect(g, -40, -52, 80, 52, 4, wall);
+      poly(g, [-54, -48, 0, -96, 54, -48], roof);
+      rect(g, -10, -30, 20, 30, [10, 10, 0, 0], '#a86b45');
+      for (const x of [-31, 17]) { rect(g, x, -36, 15, 15, 3, '#8fd3ff'); limb(g, x + 7.5, -35, x + 7.5, -22, INK, 0); }
+      ell(g, 0, -66, 8, 8, '#8fd3ff'); ell(g, 5, -15, 2, 2, '#ffd34d', 1);
+    }],
+    windmill: [110, 130, (g) => {
+      poly(g, [-28, 0, -18, -78, 18, -78, 28, 0], '#fff0cc');
+      poly(g, [-24, -76, 0, -102, 24, -76], '#e8584f');
+      rect(g, -8, -22, 16, 22, [8, 8, 0, 0], '#a86b45');
+    }],
+    mountain: [160, 118, (g, v) => {
+      poly(g, [-76, 0, -22, -82, -4, -62, 20, -106, 76, 0], v % 2 ? '#a99bc4' : '#b3a08f', 4);
+      poly(g, [20, -106, 37, -74, 26, -79, 18, -68, 9, -78, 2, -71], '#fff', 3);
+      poly(g, [-22, -82, -10, -68, -20, -71, -27, -64, -34, -64], '#fff', 3);
+    }],
+    rock: [56, 36, (g) => {
+      poly(g, [-24, 0, -20, -18, -6, -28, 14, -23, 24, -9, 22, 0], '#b9b4c2');
+      limb(g, -10, -19, -2, -22, '#e4e1ea', 1);
+    }],
+    bush: [62, 40, (g, v) => {
+      puff(g, [[-15, -13, 13], [15, -13, 13], [0, -21, 16]], '#4fae5d');
+      if (v % 2) for (const [x, y] of [[-12, -15], [4, -26], [14, -12]]) ell(g, x, y, 3.5, 3.5, '#d9628f', 2);
+    }],
+    log: [78, 34, (g) => {
+      rect(g, -34, -22, 62, 22, 10, '#a86b45');
+      ell(g, 28, -11, 8, 11, '#e9c08a'); ell(g, 28, -11, 3, 5, null, 2);
+    }],
+    flower: [22, 26, (g, v) => {
+      limb(g, 0, -2, 0, -11, '#4fae5d', 2);
+      const c = ['#ff7f9f', '#fff', '#c79bff', '#ffa84d'][v];
+      for (let i = 0; i < 5; i++) ell(g, Math.cos(i * TAU / 5) * 5, -15 + Math.sin(i * TAU / 5) * 5, 4, 4, c, 1.5);
+      ell(g, 0, -15, 3.5, 3.5, '#ffd34d', 1.5);
+    }],
+    tuft: [26, 18, (g) => {
+      g.lineCap = 'round'; g.strokeStyle = '#3e9b50'; g.lineWidth = 3;
+      for (const [x, y] of [[-9, -10], [0, -14], [9, -10]]) { g.beginPath(); g.moveTo(x / 3, -1); g.quadraticCurveTo(x / 2, -8, x, y); g.stroke(); }
+    }],
+    mushroom: [30, 30, (g) => {
+      rect(g, -5, -12, 10, 12, 3, '#fff0cc', 2.5);
+      g.beginPath(); g.ellipse(0, -12, 13, 13, 0, Math.PI, TAU); g.closePath(); paint(g, '#ef5b4f', 2.5);
+      ell(g, -5, -18, 2.5, 2.5, '#fff', 0); ell(g, 5, -16, 2, 2, '#fff', 0);
+    }],
+    shell: [24, 20, (g) => {
+      g.beginPath(); g.moveTo(0, -2); g.arc(0, -6, 10, Math.PI, TAU); g.closePath(); paint(g, '#ffb9a8', 2);
+      for (const x of [-5, 0, 5]) limb(g, 0, -3, x, -13, INK, 0);
+    }],
+    duck: [44, 36, (g) => {
+      ell(g, 0, -9, 15, 9, '#ffe066'); ell(g, 9, -21, 8, 8, '#ffe066');
+      poly(g, [15, -23, 24, -20, 15, -17], '#ff9a3c', 2); ell(g, 11, -23, 1.6, 1.6, INK, 0);
+    }],
+    boat: [70, 76, (g) => {
+      limb(g, 0, -16, 0, -68, '#8d5a3b', 3);
+      poly(g, [3, -66, 28, -24, 3, -24], '#fff6e0'); poly(g, [-3, -56, -22, -24, -3, -24], '#e8584f');
+      poly(g, [-30, -18, 30, -18, 19, -2, -19, -2], '#a86b45');
+    }],
+    whale: [100, 62, (g) => {
+      ell(g, -4, -14, 36, 20, '#6c8fd6'); poly(g, [28, -16, 46, -32, 40, -17, 48, -6], '#6c8fd6');
+      ell(g, -22, -18, 2.5, 3, INK, 0);
+      g.beginPath(); g.arc(-27, -10, 7, 0.2, 2.2); paint(g, null, 2.5);
+      limb(g, -10, -36, -16, -49, '#cdeeff', 3); limb(g, -10, -36, -3, -50, '#cdeeff', 3);
+    }],
+  };
+
+  const cache = new Map();
+  function prop(type, variant, scale) {
+    const key = type + variant;
+    let c = cache.get(key);
+    if (!c || c.scale !== scale) {
+      const [w, h, draw] = PROPS[type];
+      c = document.createElement('canvas');
+      c.width = Math.ceil((w + 12) * scale); c.height = Math.ceil((h + 12) * scale);
+      c.scale = scale; c.ax = (w + 12) / 2; c.ay = h + 4;
+      const g = c.getContext('2d');
+      g.scale(scale, scale); g.translate(c.ax, c.ay); g.lineJoin = 'round';
+      draw(g, variant);
+      cache.set(key, c);
+    }
+    return c;
+  }
+
+  function sails(g, t) {
+    g.save(); g.translate(0, -74); g.rotate(t * 0.9);
+    for (let i = 0; i < 4; i++) { g.rotate(TAU / 4); limb(g, 0, 0, 0, -42, '#8d5a3b', 3); rect(g, 2, -44, 13, 30, 3, '#fff6e0', 2.5); }
+    ell(g, 0, 0, 6, 6, '#ffd34d'); g.restore();
+  }
+
+  function coin(g, t) {
+    const sq = Math.max(0.18, Math.abs(Math.cos(t)));
+    ell(g, 0, -14, 13 * sq, 13, '#ffd34d', 3);
+    ell(g, 0, -14, 7 * sq, 7, '#ffbf2b', 0);
+    ell(g, -4 * sq, -19, 2.5 * sq, 3, '#fff8cf', 0);
+  }
+
+  // dir: 'down' | 'up' | 'side'. step drives the running legs.
+  function girl(g, { dir, facing, step, moving, air, riding, swimming }) {
+    g.save();
+    g.scale(dir === 'side' ? facing : 1, 1);
+    g.lineJoin = 'round';
+    const swing = moving ? Math.sin(step) : 0;
+    const bob = moving && !riding ? Math.abs(Math.cos(step)) * 3 : 0;
+    g.translate(0, -bob);
+    const skin = '#ffcfa8', hair = '#8a4b2b', dress = '#e8584f';
+
+    if (!riding && !swimming) {
+      const spread = dir === 'side' ? 11 : 3, lift = air ? 8 : 0;
+      for (const s of [-1, 1]) {
+        const x = s * 6 + swing * spread * s, y = -3 - lift - Math.max(0, swing * s) * 5;
+        limb(g, s * 5, -20, x, y, skin, 5);
+        ell(g, x + (dir === 'side' ? 3 : 0), y + 1, 7, 5, '#ffd34d', 2.5);
+      }
+    }
+    const armY = air ? -50 : -26;
+    for (const s of [-1, 1]) limb(g, s * 9, -34, s * 18 - swing * 7 * s, armY + swing * 3 * s, skin, 5);
+    poly(g, [-9, -40, 9, -40, 17, -16, -17, -16], dress);
+    for (const [x, y] of [[-7, -23], [3, -30], [9, -21]]) ell(g, x, y, 2, 2, '#fff', 0);
+
+    // pigtails
+    const flap = moving ? Math.sin(step * 2) * 2.5 : 0;
+    for (const s of [-1, 1]) {
+      const x = dir === 'side' ? -15 - (s > 0 ? 6 : 0) : s * 22;
+      ell(g, x, -48 + flap, 8, 10, hair, 3, s * -0.5);
+    }
+    ell(g, 0, -56, 20, 19, dir === 'up' ? hair : skin);
+    if (dir !== 'up') {
+      g.beginPath(); // fringe
+      g.arc(0, -56, 20, Math.PI * 0.97, Math.PI * 2.03);
+      g.quadraticCurveTo(12, -60, 6, -68); g.quadraticCurveTo(-2, -56, -20, -55);
+      g.closePath(); paint(g, hair, 3);
+      const off = dir === 'side' ? 6 : 0;
+      for (const x of [-7, 7]) { ell(g, x + off, -53, 2.6, 3.4, INK, 0); ell(g, x + off + 0.8, -54.3, 0.9, 0.9, '#fff', 0); }
+      for (const x of [-12, 12]) ell(g, x + off * 0.8, -47, 3.5, 2.4, 'rgba(240,100,110,.55)', 0);
+      g.beginPath(); g.arc(off, -48, 4.5, 0.25, Math.PI - 0.25); paint(g, null, 2.2);
+    }
+    for (const s of [-1, 1]) {
+      const x = dir === 'side' ? -12 - (s > 0 ? 4 : 0) : s * 17, y = -60 + (dir === 'side' ? s * 4 + 6 : 0);
+      poly(g, [x, y, x - 7, y - 5, x - 7, y + 5], '#ffd34d', 2); poly(g, [x, y, x + 7, y - 5, x + 7, y + 5], '#ffd34d', 2);
+      ell(g, x, y, 2.5, 2.5, '#ffd34d', 2);
+    }
+    if (swimming) { // swim ring
+      g.beginPath(); g.ellipse(0, -18, 25, 11, 0, 0, TAU); g.ellipse(0, -20, 11, 4, 0, 0, TAU, true);
+      paint(g, '#ff8fb0', 3);
+      for (const x of [-18, 18]) ell(g, x, -17, 3, 6, '#fff', 0);
+    }
+    g.restore();
+  }
+
+  const COATS = [
+    ['#c9773f', '#6e3b22'], ['#fff7ea', '#d9c6a5'], ['#5b4a52', '#2e242b'], ['#f2c14e', '#fff2c4'],
+    ['#b9b4c2', '#77708a'], ['#e9a86a', '#8a4b2b'], ['#d8d2ff', '#ff9fd0'], ['#8b5a3c', '#2e1e18'],
+    ['#ffd9e0', '#e8789a'], ['#d9a066', '#fff0d0'], ['#a65a44', '#3d211b'], ['#bfe6c0', '#5fae7a'],
+  ];
+
+  function horse(g, { coat, facing, step, moving, air }, rider) {
+    const [body, mane] = COATS[coat % COATS.length];
+    g.save();
+    g.scale(facing, 1); g.lineJoin = 'round';
+    g.translate(0, moving ? -Math.abs(Math.sin(step)) * 5 : 0);
+    const leg = (x, phase, c) => {
+      const s = air ? (x > 0 ? 1 : -1) : moving ? Math.sin(step + phase) : 0;
+      const fx = x + s * 12, fy = -3 - (air ? 14 : Math.max(0, moving ? Math.cos(step + phase) : 0) * 8);
+      limb(g, x, -32, fx, fy, c, 8); ell(g, fx, fy + 1, 6, 4.5, INK, 0);
+    };
+    leg(-22, 1.6, mane); leg(16, 4.7, mane);
+    ell(g, -36, -36, 8, 19, mane, 3, 0.55);
+    ell(g, -4, -38, 33, 19, body);
+    leg(-14, 0, body); leg(24, 3.1, body);
+    poly(g, [12, -48, 27, -78, 43, -70, 31, -34], body);
+    ell(g, 39, -72, 18, 12, body, 3, 0.35);
+    ell(g, -4, -38, 30, 16, body, 0);
+    poly(g, [29, -80, 31, -97, 39, -83], body);
+    if (coat % COATS.length === 6) poly(g, [38, -82, 52, -106, 45, -79], '#ffd34d', 2.5); // unicorn
+    for (const [x, y, r] of [[28, -81, 8], [21, -71, 8], [17, -61, 8], [13, -52, 7]]) ell(g, x, y, r, r, mane, 2.5);
+    ell(g, 42, -75, 2.8, 3.6, INK, 0); ell(g, 43, -76.5, 1, 1, '#fff', 0);
+    ell(g, 53, -67, 1.6, 1.6, INK, 0);
+    ell(g, 40, -68, 4, 2.6, 'rgba(240,100,110,.5)', 0);
+    if (rider) {
+      rect(g, -18, -58, 28, 16, 6, '#7b6fd0');
+      g.save(); g.translate(-5, -34); g.scale(0.85, 0.85); girl(g, rider); g.restore();
+      limb(g, -2, -50, 4, -32, '#ffcfa8', 5); ell(g, 6, -30, 7, 5, '#ffd34d', 2.5);
+    }
+    g.restore();
+  }
+
+  // Cached so that a see-through cloud fades as one shape.
+  let cloudCanvas = null;
+  function cloudImage() {
+    if (!cloudCanvas) {
+      cloudCanvas = document.createElement('canvas');
+      cloudCanvas.width = 280; cloudCanvas.height = 160;
+      const g = cloudCanvas.getContext('2d');
+      g.scale(2, 2); g.translate(70, 50);
+      puff(g, [[-30, 0, 17], [-6, -12, 25], [24, -4, 20], [40, 4, 12]], '#fff');
+    }
+    return cloudCanvas;
+  }
+
+  window.Art = { prop, sails, coin, girl, horse, cloudImage, ell };
+})();

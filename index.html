@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Poppy's Little Planet</title>
+<meta name="claude:search" content="A storybook-style browser game where a little girl runs, jumps and swims around a tiny round planet, collects coins and rides horses she finds. Top-down view, keyboard or touch controls. A cosy collecting adventure.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chewy&family=Patrick+Hand&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="planet"></canvas>
+<canvas id="sprites"></canvas>
+
+<div id="hud" hidden>
+  <div class="tag" id="coinTag"><span class="coin-icon"></span><b id="coins">0</b><small>/ <span id="coinTotal">0</span></small></div>
+  <div class="tag" id="horseTag">🐴 <b id="horses">0</b><small>/ <span id="horseTotal">0</span> friends</small></div>
+  <button class="round" id="mute" aria-label="Sound on or off">🔊</button>
+</div>
+<div id="toast" role="status"></div>
+
+<div id="touch" hidden>
+  <div id="stick"><div id="knob"></div></div>
+  <button class="round big" id="btnRide" hidden>Ride</button>
+  <button class="round big" id="btnJump">Jump</button>
+</div>
+
+<div class="overlay" id="title">
+  <div class="book">
+    <h1>Poppy's<br>Little Planet</h1>
+    <p>Once upon a time, a girl named Poppy lived on a very small, very round world, where shiny coins grew in the meadows and friendly horses roamed about.</p>
+    <ul>
+      <li><kbd>WASD</kbd> or <kbd>arrows</kbd> to run</li>
+      <li><kbd>Shift</kbd> to tiptoe</li>
+      <li><kbd>Space</kbd> to jump</li>
+      <li><kbd>E</kbd> to ride or hop off a horse</li>
+    </ul>
+    <p class="touch-help">On a phone: drag the left side to run, tap the buttons to jump and ride.</p>
+    <button class="story" id="play" disabled>Painting the world…</button>
+    <button class="link" id="reset" hidden>Start a fresh story</button>
+  </div>
+</div>
+
+<div class="overlay" id="win" hidden>
+  <div class="book">
+    <h1>The End!</h1>
+    <p>Poppy found every single coin on her little planet. What a marvellous day it had been.</p>
+    <button class="story" id="keep">Keep exploring</button>
+    <button class="link" id="again">Read it again</button>
+  </div>
+</div>
+
+<script src="js/world.js"></script>
+<script src="js/art.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
