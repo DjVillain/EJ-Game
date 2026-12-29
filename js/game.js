@@ -3,8 +3,12 @@
   const { dot, normalize } = World;
   const $ = (id) => document.getElementById(id);
   const glCanvas = $('planet'), canvas = $('sprites'), g = canvas.getContext('2d');
-  const SAVE_KEY = 'eva-jane-planet-v2';
+  const SAVE_KEY = 'eva-jane-planet-v3';
   const GRAVITY = 700;
+  const BEST_KEY = 'eva-jane-best';
+  const BOOST_SECONDS = 4, BOOST_RESPAWN = 20;
+  let runTime = 0, boostLeft = 0, streak = 0, streakLeft = 0, paused = false;
+  const puffs = []; // dust and dash trail, pinned to the ground
   const HERO = 1.25; // she and her mount are drawn a little larger than the scenery
 
   let W = 0, H = 0, R = 500, U = 1, DPR = 1; // view size, planet radius (px), sprite unit
@@ -166,6 +170,7 @@
       localStorage.setItem(SAVE_KEY, JSON.stringify({
         coins: world.coins.flatMap((c, i) => c.got ? [i] : []),
         horses: world.horses.flatMap((h, i) => h.met ? [i] : []),
+        time: runTime, done: winShown,
         p: frame.p, up: frame.up,
       }));
     } catch (e) { /* storage unavailable: progress just isn't kept */ }
@@ -177,7 +182,8 @@
       s.coins.forEach((i) => world.coins[i] && (world.coins[i].got = true));
       s.horses.forEach((i) => world.horses[i] && (world.horses[i].met = true));
       frame = orient(s.p, s.up);
-      winShown = world.coins.every((c) => c.got);
+      runTime = s.time || 0;
+      winShown = !!s.done;
       return true;
     } catch (e) { return false; }
   }
@@ -187,7 +193,9 @@
     frame = orient(world.start, [0, 1, 0]);
     Object.assign(girl, { dir: 'down', z: 0, vz: 0, mount: null });
     winShown = false;
-    updateHud();
+    runTime = boostLeft = streak = streakLeft = 0;
+    puffs.length = sparkles.length = 0;
+    updateHud(); save();
   }
 
   // ---------- UI ----------
@@ -198,7 +206,37 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
   }
+  const clock = (s) => {
+    const tenths = Math.floor(s * 10);
+    return `${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}.${tenths % 10}`;
+  };
+  function bestTime() {
+    try { return parseFloat(localStorage.getItem(BEST_KEY)) || 0; } catch (e) { return 0; }
+  }
+  function showClock() {
+    $('time').textContent = clock(runTime);
+    $('boostBar').hidden = boostLeft <= 0;
+    $('boostFill').style.width = `${Math.max(0, boostLeft / BOOST_SECONDS) * 100}%`;
+  }
+  function finish() {
+    winShown = true; playing = false; keys.clear(); Sound.win();
+    const old = bestTime(), record = !old || runTime < old;
+    if (record) { try { localStorage.setItem(BEST_KEY, runTime); } catch (e) { /* not kept */ } }
+    $('winTime').textContent = clock(runTime);
+    $('winBest').textContent = record ? (old ? `New best! You beat ${clock(old)}.` : 'That is your first best time!') : `Your best is ${clock(old)}. Try again!`;
+    $('win').hidden = false;
+    updateHud(); save();
+  }
+  function setPaused(on) {
+    if (on ? !playing : !paused) return;
+    paused = on; playing = !on; keys.clear();
+    $('pauseMenu').hidden = !on;
+    if (on) save();
+  }
   function updateHud() {
+    const best = bestTime();
+    $('best').textContent = best ? `best ${clock(best)}` : '';
+    showClock();
     $('coins').textContent = world.coins.filter((c) => c.got).length;
     $('coinTotal').textContent = world.coins.length;
     $('horses').textContent = world.horses.filter((h) => h.met).length;
@@ -211,6 +249,7 @@
   const stick = { id: null, x: 0, y: 0, ox: 0, oy: 0 };
   const touchCapable = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   addEventListener('keydown', (e) => {
+    if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) { setPaused(!paused); return; }
     if (!playing) return;
     if (/^(Arrow|Space)/.test(e.code)) e.preventDefault();
     keys.add(e.code);
@@ -245,7 +284,7 @@
   canvas.addEventListener('pointercancel', endStick);
   canvas.addEventListener('lostpointercapture', endStick);
   addEventListener('blur', resetStick);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetStick(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetStick(); setPaused(true); } });
   addEventListener('contextmenu', (e) => e.preventDefault()); // no long-press menu on phones
   $('btnJump').addEventListener('pointerdown', (e) => { e.preventDefault(); jump(); });
   $('btnRide').addEventListener('pointerdown', (e) => { e.preventDefault(); ride(); });
@@ -293,7 +332,7 @@
     const np = add(add([0, 0, 0], frame.p, Math.cos(angle)), dir, Math.sin(angle));
     frame = orient(np, frame.up);
   }
-  let hoofClock = 0, saveClock = 0;
+  let hoofClock = 0, saveClock = 0, dustClock = 0;
   function update(dt) {
     let dx = 0, dy = 0;
     const down = (...c) => c.some((k) => keys.has(k));
@@ -307,12 +346,18 @@
 
     girl.swimming = !girl.mount && girl.z === 0 && !World.isLand(frame.p);
     let speed = girl.mount ? 0.6 : girl.swimming ? 0.27 : 0.34;
+    if (boostLeft > 0) { boostLeft -= dt; speed *= 1.8; }
     if (down('ShiftLeft', 'ShiftRight')) speed *= 0.45;
 
     if (girl.moving) {
       if (Math.abs(dx) > 0.3) { girl.facing = dx > 0 ? 1 : -1; girl.dir = 'side'; }
       if (Math.abs(dy) > Math.abs(dx)) girl.dir = dy > 0 ? 'up' : 'down';
       walk(dx, dy, speed * mag * dt);
+      dustClock -= dt;
+      if (girl.z === 0 && dustClock < 0 && mag > 0.5) {
+        dustClock = boostLeft > 0 ? 0.035 : 0.14;
+        puffs.push({ p: frame.p.slice(), life: 0.5, fast: boostLeft > 0, water: !World.isLand(frame.p) });
+      }
       girl.step += dt * (girl.mount ? 15 : 13) * mag;
       if (girl.mount && girl.z === 0 && (hoofClock -= dt) < 0) { Sound.hoof(); hoofClock = 0.19; }
     }
@@ -346,22 +391,32 @@
       if (Math.abs(sx) > 0.15) h.facing = sx > 0 ? 1 : -1;
     }
 
+    // dash boosts
+    for (const b of world.boosts) {
+      if (b.wait > 0) { b.wait -= dt; continue; }
+      if (dot(b.p, frame.p) < Math.cos(0.055)) continue;
+      b.wait = BOOST_RESPAWN; boostLeft = BOOST_SECONDS;
+      Sound.boost(); toast('Zoom! Dash boost!');
+    }
+
     // coins
     const reach = Math.cos(girl.mount ? 0.052 : 0.038);
     const height = girl.z + (girl.mount ? 8 : 0);
+    streakLeft -= dt;
     for (const c of world.coins) {
       if (c.got || dot(c.p, frame.p) < reach || (c.high && height < 22)) continue;
       c.got = true;
-      Sound.coin();
+      streak = streakLeft > 0 ? streak + 1 : 0; streakLeft = 1.5;
+      Sound.coin(streak);
       for (let i = 0; i < 10; i++) {
         const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 100;
         sparkles.push({ x: 0, y: -40 - girl.z, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.6 });
       }
       updateHud(); save();
-      if (!winShown && world.coins.every((o) => o.got)) {
-        winShown = true; playing = false; keys.clear(); Sound.win(); $('win').hidden = false;
-      }
+      if (!winShown && world.coins.every((o) => o.got)) finish();
     }
+    for (const q of puffs) q.life -= dt;
+    while (puffs.length && puffs[0].life <= 0) puffs.shift();
 
     for (const s of sparkles) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 200 * dt; s.life -= dt; }
     while (sparkles.length && sparkles[0].life <= 0) sparkles.shift();
@@ -407,15 +462,36 @@
       });
     }
 
+    for (const q of puffs) { // drawn first, so it lies on the ground
+      const s = project(q.p);
+      const k = U * (1.4 - q.life);
+      g.globalAlpha = Math.max(0, q.life * 1.6);
+      Art.ell(g, s.x, s.y - 4 * U, (q.fast ? 15 : 9) * k, (q.fast ? 9 : 6) * k, q.fast ? '#ffe14d' : q.water ? '#e8f8ff' : '#fff3d6', 1.5);
+    }
+    g.globalAlpha = 1;
+
+    for (const b of world.boosts) {
+      if (b.wait > 0) continue;
+      const s = project(b.p);
+      if (s.z < 0.18 || !onScreen(s, 60)) continue;
+      const k = U * shrink(s.z);
+      push(s, () => {
+        shadow(s.x, s.y, 18 * k);
+        g.save(); g.translate(s.x, s.y - (6 + Math.sin(time * 4) * 5) * k); g.scale(k, k); Art.drawBoost(g, time, bakeScale()); g.restore();
+      });
+    }
+
     for (const c of world.coins) {
       if (c.got) continue;
       const s = project(c.p);
       if (s.z < 0.18 || !onScreen(s, 40)) continue;
       const k = U * shrink(s.z);
       push(s, () => {
-        const up = (c.high ? 48 : 4) + Math.sin(time * 3 + c.p[0] * 30) * 3;
+        const up = (c.high ? 52 : 4) + Math.sin(time * 3 + c.p[0] * 30) * (c.high ? 7 : 3);
         shadow(s.x, s.y, (c.high ? 8 : 11) * k);
-        g.save(); g.translate(s.x, s.y - up * k); g.scale(k, k); Art.drawCoin(g, time * 3 + c.p[1] * 20, bakeScale()); g.restore();
+        g.save(); g.translate(s.x, s.y - up * k); g.scale(k, k);
+        if (c.high) Art.drawWings(g, time * 11 + c.p[2] * 20, bakeScale());
+        Art.drawCoin(g, time * 3 + c.p[1] * 20, bakeScale()); g.restore();
       });
     }
 
@@ -528,7 +604,10 @@
     frames = 0; spent = 0;
   }
   function loop(now) {
-    tune((now - last) / 1000);
+    const elapsed = Math.max(0, (now - last) / 1000 || 0);
+    tune(elapsed);
+    // The stopwatch uses real time, so slow devices get no advantage.
+    if (playing && !winShown && !document.hidden && last) runTime += Math.min(elapsed, 0.5);
     const dt = Math.min(0.05, (now - last) / 1000 || 0);
     last = now; time += dt;
     for (const c of clouds) { // drift around the planet's axis
@@ -536,11 +615,13 @@
       c.p = [x * Math.cos(a) - z * Math.sin(a), y, x * Math.sin(a) + z * Math.cos(a)];
     }
     if (playing) update(dt);
+    showClock();
     renderPlanet(); draw();
     requestAnimationFrame(loop);
   }
 
   function begin() {
+    last = 0;
     $('title').hidden = true; $('hud').hidden = false; $('touch').hidden = !touchCapable;
     playing = true;
     document.activeElement && document.activeElement.blur();
@@ -561,10 +642,14 @@
     $('play').disabled = false;
     $('play').textContent = returning ? 'Continue the story' : 'Open the book!';
     $('reset').hidden = !returning;
+    if (bestTime()) { $('titleBest').hidden = false; $('titleBest').textContent = `Best time to beat: ${clock(bestTime())}`; }
     $('play').onclick = begin;
     $('reset').onclick = () => { newStory(); begin(); };
     $('keep').onclick = () => { $('win').hidden = true; playing = true; };
     $('again').onclick = () => { $('win').hidden = true; newStory(); playing = true; };
+    $('pause').onclick = (e) => { e.currentTarget.blur(); setPaused(true); };
+    $('resume').onclick = (e) => { e.currentTarget.blur(); setPaused(false); };
+    $('restart').onclick = (e) => { e.currentTarget.blur(); newStory(); setPaused(false); };
     $('mute').onclick = (e) => { e.currentTarget.textContent = Sound.toggle() ? '🔇' : '🔊'; e.currentTarget.blur(); };
     addEventListener('pagehide', save);
     // Small hook used for automated testing.

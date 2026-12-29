@@ -175,7 +175,7 @@
 
   const cache = new Map();
   // Draw once into an offscreen canvas, give it the crayon treatment, then reuse it.
-  function bake(key, w, h, ax, ay, scale, draw) {
+  function bake(key, w, h, ax, ay, scale, draw, after) {
     const full = key + '@' + scale;
     let c = cache.get(full);
     if (!c) {
@@ -186,6 +186,7 @@
       g.scale(scale, scale); g.translate(ax, ay); g.lineJoin = 'round';
       draw(g);
       crayonize(c, scale);
+      if (after) after(g);
       c.ax = ax; c.ay = ay; c.w = c.width / scale; c.h = c.height / scale;
       cache.set(full, c);
     }
@@ -204,15 +205,18 @@
   function drawGirl(g, pose, scale) {
     const f = frameOf(pose.step, pose.moving);
     const key = ['girl', pose.dir, pose.facing, +pose.moving, f, +!!pose.air, +!!pose.swimming].join();
-    blit(g, bake(key, 110, 112, 55, 98, scale, (c) => girl(c, Object.assign({}, pose, { step: f * TAU / 8 }))));
+    blit(g, bake(key, 120, 112, 60, 98, scale,
+      (c) => { marks = []; girl(c, Object.assign({}, pose, { step: f * TAU / 8 })); }, (c) => studs(c, marks)));
   }
 
   function drawHorse(g, pose, scale, rider) {
     const f = frameOf(pose.step, pose.moving);
     const key = ['horse', pose.coat, pose.facing, +pose.moving, f, +!!pose.air, +!!rider].join();
     const step = f * TAU / 8;
-    blit(g, bake(key, 150, 144, 75, 128, scale, (c) => horse(c, Object.assign({}, pose, { step }),
-      rider && { dir: 'side', facing: 1, step, moving: pose.moving, riding: true, air: pose.air })));
+    blit(g, bake(key, 150, 144, 75, 128, scale, (c) => {
+      marks = [];
+      horse(c, Object.assign({}, pose, { step }), rider && { dir: 'side', facing: 1, step, moving: pose.moving, riding: true, air: pose.air });
+    }, (c) => studs(c, marks)));
   }
 
   function drawCoin(g, t, scale) {
@@ -235,6 +239,34 @@
     ell(g, -4 * sq, -19, 2.5 * sq, 3, '#fff8cf', 0);
   }
 
+  // Silver studs are painted after the crayon pass so they stay bright and crisp.
+  let marks = [];
+  function studs(g, list) {
+    for (const [m, x, y] of list) {
+      g.setTransform(m);
+      ell(g, x, y, 1.8, 1.8, '#b9c6d6', 0.9);
+      ell(g, x - 0.5, y - 0.6, 0.7, 0.7, '#fff', 0);
+    }
+  }
+  function ear(g, x, y, side) {
+    ell(g, x, y, 4.5, 6.5, '#ffcfa8', 2);
+    const m = g.getTransform();
+    for (const [dx, dy] of [[2.8, -5.5], [4.6, 0], [2.2, 6]]) marks.push([m, x + dx * side, y + dy]);
+  }
+  const HAIR = '#1c1822';
+  function longHair(g, sway) { // falls to her waist
+    g.beginPath();
+    g.moveTo(-21, -58);
+    g.bezierCurveTo(-22, -82, 22, -82, 21, -58);
+    g.bezierCurveTo(27, -40, 22, -30, 27 + sway, -17);
+    g.quadraticCurveTo(18 + sway, -12, 12 + sway, -18);
+    g.quadraticCurveTo(4 + sway, -11, -3 + sway, -17);
+    g.quadraticCurveTo(-12 + sway, -11, -16 + sway, -18);
+    g.quadraticCurveTo(-24 + sway, -13, -27 + sway, -19);
+    g.bezierCurveTo(-22, -30, -27, -40, -21, -58);
+    paint(g, HAIR, 3);
+  }
+
   // dir: 'down' | 'up' | 'side'. step drives the running legs.
   function girl(g, { dir, facing, step, moving, air, riding, swimming }) {
     g.save();
@@ -243,42 +275,53 @@
     const swing = moving ? Math.sin(step) : 0;
     const bob = moving && !riding ? Math.abs(Math.cos(step)) * 3 : 0;
     g.translate(0, -bob);
-    const skin = '#ffcfa8', hair = '#8a4b2b', dress = '#e8584f';
+    const skin = '#ffcfa8', dress = '#e5262f';
+    const sway = moving ? Math.sin(step * 2) * 3 : 0, lift = air ? 7 : 0;
+
+    if (dir === 'down') longHair(g, sway);
+    if (dir === 'side') { // streaming out behind her
+      const back = moving || air ? 10 : 0;
+      g.beginPath();
+      g.moveTo(4, -76);
+      g.bezierCurveTo(-24, -78, -22, -50, -26 - back, -38 - lift + sway);
+      g.quadraticCurveTo(-32 - back, -24 - lift, -36 - back, -20 - lift + sway);
+      g.quadraticCurveTo(-24 - back, -18 - lift, -20 - back / 2, -23);
+      g.quadraticCurveTo(-14, -16, -6, -24);
+      g.lineTo(0, -54);
+      g.closePath(); paint(g, HAIR, 3);
+    }
 
     if (!riding && !swimming) {
-      const spread = dir === 'side' ? 11 : 3, lift = air ? 8 : 0;
+      const spread = dir === 'side' ? 11 : 3, up = air ? 8 : 0;
       for (const s of [-1, 1]) {
-        const x = s * 6 + swing * spread * s, y = -3 - lift - Math.max(0, swing * s) * 5;
+        const x = s * 6 + swing * spread * s, y = -3 - up - Math.max(0, swing * s) * 5;
         limb(g, s * 5, -20, x, y, skin, 5);
-        ell(g, x + (dir === 'side' ? 3 : 0), y + 1, 7, 5, '#ffd34d', 2.5);
+        ell(g, x + (dir === 'side' ? 3 : 0), y + 1, 7, 5, '#c81e2c', 2.5);
       }
     }
     const armY = air ? -50 : -26;
     for (const s of [-1, 1]) limb(g, s * 9, -34, s * 18 - swing * 7 * s, armY + swing * 3 * s, skin, 5);
-    poly(g, [-9, -40, 9, -40, 17, -16, -17, -16], dress);
-    for (const [x, y] of [[-7, -23], [3, -30], [9, -21]]) ell(g, x, y, 2, 2, '#fff', 0);
+    poly(g, [-9, -40, 9, -40, 19, -14, 7, -11, -7, -11, -19, -14], dress);
+    limb(g, -9, -28, 9, -28, '#a9121f', 2);
 
-    // pigtails
-    const flap = moving ? Math.sin(step * 2) * 2.5 : 0;
-    for (const s of [-1, 1]) {
-      const x = dir === 'side' ? -15 - (s > 0 ? 6 : 0) : s * 22;
-      ell(g, x, -48 + flap, 8, 10, hair, 3, s * -0.5);
-    }
-    ell(g, 0, -56, 20, 19, dir === 'up' ? hair : skin);
-    if (dir !== 'up') {
-      g.beginPath(); // fringe
-      g.arc(0, -56, 20, Math.PI * 0.97, Math.PI * 2.03);
-      g.quadraticCurveTo(12, -60, 6, -68); g.quadraticCurveTo(-2, -56, -20, -55);
-      g.closePath(); paint(g, hair, 3);
+    if (dir === 'up') {
+      ear(g, -20, -53, -1); ear(g, 20, -53, 1);
+      longHair(g, sway);
+    } else {
+      ell(g, 0, -56, 20, 19, skin);
       const off = dir === 'side' ? 6 : 0;
+      g.beginPath(); // parted fringe
+      g.arc(0, -56, 20.5, Math.PI * 0.95, Math.PI * 2.05);
+      g.quadraticCurveTo(10, -59, 4, -71); g.quadraticCurveTo(-6, -58, -20.5, -52);
+      g.closePath(); paint(g, HAIR, 3);
       for (const x of [-7, 7]) { ell(g, x + off, -53, 2.6, 3.4, INK, 0); ell(g, x + off + 0.8, -54.3, 0.9, 0.9, '#fff', 0); }
       for (const x of [-12, 12]) ell(g, x + off * 0.8, -47, 3.5, 2.4, 'rgba(240,100,110,.55)', 0);
       g.beginPath(); g.arc(off, -48, 4.5, 0.25, Math.PI - 0.25); paint(g, null, 2.2);
-    }
-    for (const s of [-1, 1]) {
-      const x = dir === 'side' ? -12 - (s > 0 ? 4 : 0) : s * 17, y = -60 + (dir === 'side' ? s * 4 + 6 : 0);
-      poly(g, [x, y, x - 7, y - 5, x - 7, y + 5], '#ffd34d', 2); poly(g, [x, y, x + 7, y - 5, x + 7, y + 5], '#ffd34d', 2);
-      ell(g, x, y, 2.5, 2.5, '#ffd34d', 2);
+      if (dir === 'down') { ear(g, -20, -52, -1); ear(g, 20, -52, 1); }
+      else {
+        ell(g, -11, -59, 11, 15, HAIR, 0, 0.35);
+        ear(g, -8, -52, -1);
+      }
     }
     if (swimming) { // swim ring
       g.beginPath(); g.ellipse(0, -18, 25, 11, 0, 0, TAU); g.ellipse(0, -20, 11, 4, 0, 0, TAU, true);
@@ -325,8 +368,37 @@
     g.restore();
   }
 
+  // Little feathered wings for coins that are out of reach without a jump.
+  function drawWings(g, t, scale) {
+    const f = ((Math.floor(t / (TAU / 6)) % 6) + 6) % 6;
+    blit(g, bake('wings' + f, 90, 64, 45, 46, scale, (c) => {
+      const flap = Math.sin(f * TAU / 6);
+      for (const s of [-1, 1]) {
+        c.save(); c.scale(s, 1); c.translate(10, -15); c.rotate(-0.15 - flap * 0.6);
+        c.beginPath(); c.moveTo(0, 2);
+        c.bezierCurveTo(6, -18, 24, -22, 31, -14);
+        c.quadraticCurveTo(27, -8, 23, -8);
+        c.quadraticCurveTo(25, -1, 17, -1);
+        c.quadraticCurveTo(17, 6, 9, 4);
+        c.quadraticCurveTo(5, 9, 0, 2);
+        paint(c, '#fff', 2.5);
+        c.restore();
+      }
+    }));
+  }
+
+  function drawBoost(g, t, scale) {
+    g.save(); g.translate(0, -18);
+    const k = 1 + Math.sin(t * 5) * 0.08; g.scale(k, k);
+    blit(g, bake('boost', 56, 56, 28, 28, scale, (c) => {
+      ell(c, 0, 0, 21, 21, '#48d6c8', 3.5);
+      poly(c, [4, -17, -11, 3, -2, 3, -6, 17, 12, -5, 2, -5], '#ffe14d', 2.5);
+    }));
+    g.restore();
+  }
+
   const cloudImage = (scale) => bake('cloud', 144, 92, 70, 52, scale,
     (g) => puff(g, [[-30, 0, 17], [-6, -12, 25], [24, -4, 20], [40, 4, 12]], '#fff'));
 
-  window.Art = { prop, sails, blit, drawCoin, drawGirl, drawHorse, cloudImage, noise, ell };
+  window.Art = { drawWings, drawBoost, prop, sails, blit, drawCoin, drawGirl, drawHorse, cloudImage, noise, ell };
 })();

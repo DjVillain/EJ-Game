@@ -47,7 +47,11 @@
 
   window.Sound = {
     start, toggle,
-    coin: fx((t) => { tone(988, t, 0.09, 'square', 0.08); tone(1319, t + 0.07, 0.25, 'square', 0.08); }),
+    coin: (streak = 0) => fx((t) => { // climbs higher for quick pickups in a row
+      const k = Math.pow(2, Math.min(streak, 9) / 12);
+      tone(988 * k, t, 0.09, 'square', 0.08); tone(1319 * k, t + 0.07, 0.25, 'square', 0.08);
+    })(),
+    boost: fx((t) => { tone(220, t, 0.45, 'sawtooth', 0.09, 1400); tone(440, t + 0.05, 0.4, 'triangle', 0.14, 1760); }),
     jump: fx((t) => tone(300, t, 0.2, 'sine', 0.22, 700)),
     splash: fx((t) => tone(500, t, 0.25, 'triangle', 0.15, 120)),
     neigh: fx((t) => { for (let i = 0; i < 6; i++) tone(900 - i * 80, t + i * 0.07, 0.09, 'sawtooth', 0.06, 700 - i * 80); }),

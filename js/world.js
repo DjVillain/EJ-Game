@@ -141,7 +141,14 @@
       if (horses.length && (!free(p) || near(p, horses, 0.6))) continue;
       horses.push({ p, name: names[horses.length], coat: horses.length, facing: 1, met: false, dir: [0, 0, 0], wait: rand() * 3 });
     }
-    return { start, props, coins, horses };
+    // Dash boosts are rare. They come back in the same place, so every race is fair.
+    const boosts = [];
+    for (let tries = 0; boosts.length < 4 && tries < 3000; tries++) {
+      const p = boosts.length ? randomPoint() : normalize([start[0] + start[2] * 0.12, start[1] - 0.22, start[2] - start[0] * 0.12]);
+      if (boosts.length && (!free(p) || near(p, boosts, 1.1) || near(p, coins, 0.1))) continue;
+      boosts.push({ p, wait: 0 });
+    }
+    return { start, props, coins, horses, boosts };
   }
 
   window.World = { SEA, height, isLand, biome, textureData, build, dot, normalize, randomPoint };

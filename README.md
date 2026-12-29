@@ -10,8 +10,9 @@ A storybook game: run, jump and swim around a tiny round planet, collect 50 coin
 | Tiptoe | hold Shift | drag gently |
 | Jump | Space | Jump button |
 | Ride / hop off | E or Enter | Ride button |
+| Pause | P or Esc | ⏸ button |
 
-High-floating coins need a jump. Progress is saved in your browser.
+Coins with wings need a jump. Rare ⚡ dash boosts come back 20 seconds after you grab them. A stopwatch times each run and your best is kept. Progress is saved in your browser.
 
 ## Run it locally
 

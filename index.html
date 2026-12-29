@@ -17,9 +17,12 @@
 
 <div id="hud" hidden>
   <div class="tag" id="coinTag"><span class="coin-icon"></span><b id="coins">0</b><small>/ <span id="coinTotal">0</span></small></div>
-  <div class="tag" id="horseTag">🐴 <b id="horses">0</b><small>/ <span id="horseTotal">0</span> friends</small></div>
+  <div class="tag" id="horseTag">🐴 <b id="horses">0</b><small>/ <span id="horseTotal">0</span><i> friends</i></small></div>
+  <div class="tag" id="timeTag">⏱️ <b id="time">0:00.0</b><small id="best"></small></div>
+  <button class="round" id="pause" aria-label="Pause">⏸</button>
   <button class="round" id="mute" aria-label="Sound on or off">🔊</button>
 </div>
+<div id="boostBar" hidden><div id="boostFill"></div></div>
 <div id="toast" role="status"></div>
 
 <div id="touch" hidden>
@@ -37,8 +40,11 @@
       <li><kbd>Shift</kbd> to tiptoe</li>
       <li><kbd>Space</kbd> to jump</li>
       <li><kbd>E</kbd> to ride or hop off a horse</li>
+      <li><kbd>P</kbd> to pause</li>
     </ul>
     <p class="touch-help">Drag anywhere to run. Tap <b>Jump</b> to leap, and <b>Ride</b> when you are next to a horse.</p>
+    <p class="tip">Jump for the coins with wings, grab a ⚡ to dash, and race the clock!</p>
+    <p class="tip" id="titleBest" hidden></p>
     <button class="story" id="play" disabled>Painting the world…</button>
     <button class="link" id="reset" hidden>Start a fresh story</button>
   </div>
@@ -48,8 +54,20 @@
   <div class="book">
     <h1>The End!</h1>
     <p>Eva Jane found all <span id="winCoins"></span> coins on her little planet. What a marvellous day it had been.</p>
+    <p class="score">Your time: <b id="winTime"></b></p>
+    <p id="winBest"></p>
+    <p class="love">Made with love, Dylan ❤️</p>
     <button class="story" id="keep">Keep exploring</button>
-    <button class="link" id="again">Read it again</button>
+    <button class="link" id="again">Race again from the start</button>
+  </div>
+</div>
+
+<div class="overlay" id="pauseMenu" hidden>
+  <div class="book">
+    <h1>Paused</h1>
+    <p>The stopwatch is waiting for you.</p>
+    <button class="story" id="resume">Keep playing</button>
+    <button class="link" id="restart">Start the race again</button>
   </div>
 </div>
 
